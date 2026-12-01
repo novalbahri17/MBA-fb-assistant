@@ -222,6 +222,12 @@
                         <button onclick="openScanModal()" class="bg-purple-600 text-white px-3 py-2 rounded text-sm hover:bg-purple-700" title="Scan grup otomatis dari Facebook">
                             <i class="fas fa-search mr-1"></i>Scan Grup
                         </button>
+                        <button onclick="selectDuplicateGroups()" class="bg-yellow-500 text-white px-3 py-2 rounded text-sm hover:bg-yellow-600" title="Pilih semua grup dengan nama yang sama (duplikat)">
+                            <i class="fas fa-copy mr-1"></i>Pilih Duplikat
+                        </button>
+                        <button onclick="deleteDuplicateGroups()" class="bg-red-500 text-white px-3 py-2 rounded text-sm hover:bg-red-600" title="Hapus duplikat, sisakan 1 per nama grup">
+                            <i class="fas fa-trash-alt mr-1"></i>Hapus Duplikat
+                        </button>
                         <button onclick="scrapeGroups()" id="btnScrape" class="bg-orange-600 text-white px-3 py-2 rounded text-sm hover:bg-orange-700" title="Auto scraping grup dari Facebook">
                             <i class="fas fa-sync mr-1"></i>Scrape Grup
                         </button>
@@ -733,6 +739,70 @@
             selectedGroups.clear();
             document.getElementById('selectAll').checked = false;
             renderGroups();
+        }
+
+        // Pilih semua grup duplikat (nama grup sama muncul >1x).
+        // Hasilnya dicentang di tabel agar bisa dicek dulu sebelum dihapus.
+        async function selectDuplicateGroups() {
+            try {
+                const accountId = document.getElementById('accountFilter')?.value || '';
+                let url = '/api/groups/duplicates';
+                if (accountId) url += `?account_id=${accountId}`;
+
+                const res = await fetch(url);
+                const data = await res.json();
+                if (!data.success) {
+                    alert('Gagal: ' + (data.error || 'unknown error'));
+                    return;
+                }
+
+                const dups = data.duplicates || [];
+                if (dups.length === 0) {
+                    alert('Tidak ada grup duplikat. Semua nama grup sudah unik.');
+                    return;
+                }
+
+                selectedGroups.clear();
+                dups.forEach(d => selectedGroups.add(d.id));
+                renderGroups();
+                const nameCount = new Set(dups.map(d => String(d.group_name || '').trim().toLowerCase())).size;
+                alert(`${dups.length} baris duplikat dipilih (${nameCount} nama grup). Cek dulu, lalu klik "Hapus Duplikat" atau "Hapus".`);
+            } catch (e) {
+                alert('Gagal: ' + e.message);
+            }
+        }
+
+        // Hapus grup duplikat: sisakan 1 baris tertua per nama grup.
+        async function deleteDuplicateGroups() {
+            try {
+                const accountId = document.getElementById('accountFilter')?.value || '';
+                let url = '/api/groups/duplicates';
+                if (accountId) url += `?account_id=${accountId}`;
+
+                // Cek dulu ada berapa duplikat
+                const check = await fetch(url);
+                const checkData = await check.json();
+                const dups = checkData.duplicates || [];
+                if (dups.length === 0) {
+                    alert('Tidak ada grup duplikat. Semua nama grup sudah unik.');
+                    return;
+                }
+
+                const nameCount = new Set(dups.map(d => String(d.group_name || '').trim().toLowerCase())).size;
+                if (!confirm(`Ditemukan ${dups.length} baris duplikat dari ${nameCount} nama grup. Hapus duplikat dan sisakan 1 per nama grup?`)) return;
+
+                const res = await fetch(url, { method: 'DELETE' });
+                const data = await res.json();
+                if (data.success) {
+                    alert(`Berhasil: ${data.deleted} baris duplikat dihapus dari ${data.groups} nama grup. Tiap nama grup kini tersisa 1.`);
+                    selectedGroups.clear();
+                    loadGroups();
+                } else {
+                    alert('Gagal: ' + (data.error || 'unknown error'));
+                }
+            } catch (e) {
+                alert('Gagal: ' + e.message);
+            }
         }
 
         async function bulkDelete() {

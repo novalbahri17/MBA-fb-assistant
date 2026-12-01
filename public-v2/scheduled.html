@@ -268,6 +268,10 @@
                                 <p class="text-gray-400 text-sm col-span-4 text-center py-4"><i class="fas fa-spinner fa-spin mr-2"></i>Memuat...</p>
                             </div>
                             <div id="createGalleryPreview" class="flex flex-wrap gap-2 mt-2"></div>
+                            <p class="text-xs text-gray-500 mt-2">
+                                <i class="fas fa-info-circle mr-1"></i>
+                                Klik gambar untuk memilih. Refresh halaman jika gambar tidak muncul.
+                            </p>
                         </div>
 
                         <div>
@@ -282,7 +286,7 @@
                             </div>
                             <div class="flex items-center pt-6">
                                 <input type="checkbox" id="createVariableDelay" class="mr-2" checked>
-                                <label class="text-sm">Variable Delay</label>
+                                <label class="text-sm">Variable Delay (Anti-Detection)</label>
                             </div>
                         </div>
                     </div>
@@ -291,7 +295,10 @@
                     <div class="space-y-4">
                         <div class="flex justify-between items-center">
                             <h4 class="font-semibold">Target Grup</h4>
-                            <div class="flex gap-2">
+                            <div class="flex gap-2 flex-wrap">
+                                <button onclick="selectUnpostedGroupsCreate()" class="text-sm bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-lg font-medium" title="Pilih hanya grup yang belum pernah dipost">
+                                    <i class="fas fa-filter mr-1"></i>Belum Dipost
+                                </button>
                                 <button onclick="selectAllGroupsCreate()" class="text-sm text-blue-600 hover:text-blue-800">Pilih Semua</button>
                                 <button onclick="deselectAllGroupsCreate()" class="text-sm text-gray-600 hover:text-gray-800">Batal Pilih</button>
                             </div>
@@ -693,6 +700,28 @@
             renderGroupsCreate();
         }
 
+        // Sama seperti di post.html: pilih hanya grup yang belum pernah dipost (dari history)
+        async function selectUnpostedGroupsCreate() {
+            const accountId = document.getElementById('createAccount').value;
+            if (!accountId) {
+                alert('Pilih akun terlebih dahulu');
+                return;
+            }
+            try {
+                const res = await fetch(`/api/groups/posted-ids?account_id=${accountId}`);
+                const data = await res.json();
+                const postedIds = new Set(data.posted_ids || []);
+
+                createSelectedGroups.clear();
+                createGroups.forEach(g => {
+                    if (!postedIds.has(g.group_id)) createSelectedGroups.add(g.group_id);
+                });
+                renderGroupsCreate();
+            } catch (e) {
+                alert('Gagal ambil data history: ' + e.message);
+            }
+        }
+
         function updateSelectedCountCreate() {
             document.getElementById('createSelectedCount').textContent = createSelectedGroups.size;
         }
@@ -751,7 +780,9 @@
                         target_ids: Array.from(createSelectedGroups),
                         target_type: 'groups',
                         schedule_time: new Date(scheduleTime).toISOString(),
-                        timezone: timezone
+                        timezone: timezone,
+                        delay_seconds: parseInt(document.getElementById('createDelay').value) || 120,
+                        use_variable_delay: document.getElementById('createVariableDelay').checked
                     })
                 });
 

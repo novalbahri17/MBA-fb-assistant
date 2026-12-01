@@ -113,6 +113,15 @@ function initializeDatabase() {
             )
         `);
 
+        // Kolom delay per-jadwal: agar form "Buat Jadwal Baru" bisa menyimpan
+        // delay_seconds + use_variable_delay seperti di halaman Post.
+        try {
+            database.exec(`ALTER TABLE scheduled_posts ADD COLUMN delay_seconds INTEGER DEFAULT 120`);
+        } catch (e) { /* column already exists */ }
+        try {
+            database.exec(`ALTER TABLE scheduled_posts ADD COLUMN use_variable_delay INTEGER DEFAULT 1`);
+        } catch (e) { /* column already exists */ }
+
         console.log('✅ Database tables initialized');
         return true;
     } catch (error) {
@@ -196,6 +205,8 @@ CREATE TABLE IF NOT EXISTS scheduled_posts (
     error_message TEXT,
     published_at DATETIME,
     retry_count INTEGER DEFAULT 0,
+    delay_seconds INTEGER DEFAULT 120,
+    use_variable_delay INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (facebook_account_id) REFERENCES facebook_accounts(id) ON DELETE CASCADE

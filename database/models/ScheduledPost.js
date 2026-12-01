@@ -11,13 +11,15 @@ class ScheduledPost {
             target_type,
             target_ids,
             schedule_time,
-            timezone = 'Asia/Jakarta'
+            timezone = 'Asia/Jakarta',
+            delay_seconds = 120,
+            use_variable_delay = true
         } = postData;
         
         const sql = `
             INSERT INTO scheduled_posts 
-            (facebook_account_id, post_type, content, link_url, image_paths, target_type, target_ids, schedule_time, timezone, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')
+            (facebook_account_id, post_type, content, link_url, image_paths, target_type, target_ids, schedule_time, timezone, delay_seconds, use_variable_delay, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')
         `;
         
         const result = await query(sql, [
@@ -29,7 +31,9 @@ class ScheduledPost {
             target_type,
             JSON.stringify(target_ids || []),
             schedule_time,
-            timezone
+            timezone,
+            delay_seconds,
+            use_variable_delay ? 1 : 0
         ]);
         
         return result.insertId;
@@ -95,7 +99,7 @@ class ScheduledPost {
     }
     
     static async update(id, updateData) {
-        const allowedFields = ['post_type', 'content', 'link_url', 'image_paths', 'target_type', 'target_ids', 'schedule_time', 'timezone', 'status', 'error_message', 'published_at', 'retry_count'];
+        const allowedFields = ['post_type', 'content', 'link_url', 'image_paths', 'target_type', 'target_ids', 'schedule_time', 'timezone', 'delay_seconds', 'use_variable_delay', 'status', 'error_message', 'published_at', 'retry_count'];
         const fields = [];
         const values = [];
         

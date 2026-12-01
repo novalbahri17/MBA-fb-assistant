@@ -183,10 +183,13 @@
                 <div class="bg-white rounded-lg shadow p-6">
                     <div class="flex justify-between items-center mb-4">
                         <h3 class="text-lg font-semibold">Target Grup</h3>
-                        <div class="flex gap-2 flex-wrap">
-                            <button onclick="selectUnpostedGroups()" class="text-sm bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-lg font-medium" title="Pilih hanya grup yang belum pernah dipost">
-                                <i class="fas fa-filter mr-1"></i>Belum Dipost
-                            </button>
+                        <div class="flex gap-2 flex-wrap items-center">
+                            <div class="flex items-center gap-1 bg-green-50 border border-green-200 rounded-lg px-2 py-0.5">
+                                <input type="date" id="unpostedDate" class="text-xs bg-transparent text-green-800 focus:outline-none" title="Pilih tanggal (kosongkan = semua tanggal)">
+                                <button onclick="selectUnpostedGroups()" class="text-sm bg-green-100 text-green-700 hover:bg-green-200 px-2.5 py-1 rounded-md font-medium" title="Pilih grup yang belum dipost pada tanggal dipilih (kosong = belum pernah dipost)">
+                                    <i class="fas fa-filter mr-1"></i>Belum Dipost
+                                </button>
+                            </div>
                             <button onclick="selectAllGroups()" class="text-sm text-blue-600 hover:text-blue-800">Pilih Semua</button>
                             <button onclick="deselectAllGroups()" class="text-sm text-gray-600 hover:text-gray-800">Batal Pilih</button>
                         </div>
@@ -370,7 +373,7 @@
             resumePostingState();
 
             // Simpan draft form setiap kali input berubah (agar tidak hilang saat refresh)
-            ['postContent', 'delaySeconds', 'useVariableDelay'].forEach(id => {
+            ['postContent', 'delaySeconds', 'useVariableDelay', 'unpostedDate'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('change', saveFormDraft);
                 if (el) el.addEventListener('input', saveFormDraft);
@@ -388,6 +391,7 @@
                     content: document.getElementById('postContent').value,
                     delaySeconds: document.getElementById('delaySeconds').value,
                     useVariableDelay: document.getElementById('useVariableDelay').checked,
+                    unpostedDate: document.getElementById('unpostedDate')?.value || '',
                     groups: Array.from(selectedGroups),
                     images: selectedImages
                 };
@@ -403,6 +407,7 @@
                 if (d.content) document.getElementById('postContent').value = d.content;
                 if (d.delaySeconds) document.getElementById('delaySeconds').value = d.delaySeconds;
                 if (typeof d.useVariableDelay === 'boolean') document.getElementById('useVariableDelay').checked = d.useVariableDelay;
+                if (d.unpostedDate && document.getElementById('unpostedDate')) document.getElementById('unpostedDate').value = d.unpostedDate;
                 if (Array.isArray(d.images)) {
                     selectedImages = d.images;
                     updateGallerySelection();
@@ -578,8 +583,11 @@
                 alert('Pilih akun terlebih dahulu');
                 return;
             }
+            const dateVal = document.getElementById('unpostedDate')?.value || '';
             try {
-                const res = await fetch(`/api/groups/posted-ids?account_id=${accountId}`);
+                let url = `/api/groups/posted-ids?account_id=${accountId}`;
+                if (dateVal) url += `&date=${encodeURIComponent(dateVal)}`;
+                const res = await fetch(url);
                 const data = await res.json();
                 const postedIds = new Set(data.posted_ids || []);
 
@@ -588,7 +596,11 @@
                     if (!postedIds.has(g.group_id)) selectedGroups.add(g.group_id);
                 });
                 renderGroups();
-                addLog(`✅ ${selectedGroups.size} grup belum dipost dipilih (dari history)`, 'info');
+                if (dateVal) {
+                    addLog(`✅ ${selectedGroups.size} grup belum dipost pada tanggal ${dateVal} dipilih`, 'info');
+                } else {
+                    addLog(`✅ ${selectedGroups.size} grup belum dipost dipilih (dari semua history)`, 'info');
+                }
                 saveFormDraft();
             } catch (e) {
                 addLog('❌ Gagal ambil data history: ' + e.message, 'error');

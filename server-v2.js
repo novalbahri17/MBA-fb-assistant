@@ -1278,19 +1278,40 @@ app.get('/api/groups', async (req, res) => {
     }
 });
 
-// GET /api/groups/posted-ids?account_id=X — group_id yang sudah pernah dipost (dari post_history)
+// GET /api/groups/posted-ids?account_id=X&date=YYYY-MM-DD — group_id yang sudah pernah dipost (dari post_history)
+// Jika parameter `date` (YYYY-MM-DD) diisi, hanya kembalikan grup yang dipost pada tanggal tersebut.
 app.get('/api/groups/posted-ids', async (req, res) => {
     try {
-        const { account_id } = req.query;
+        const { account_id, date } = req.query;
         if (!account_id) return res.status(400).json({ success: false, error: 'account_id required' });
         // Hanya status sukses murni. 'group_disabled' BUKAN sukses (grup tak bisa diposting),
         // jadi jangan dimasukkan ke daftar "sudah dipost".
         const rows = await query(
-            `SELECT DISTINCT CAST(group_id AS TEXT) as group_id FROM post_history WHERE CAST(facebook_account_id AS TEXT) = CAST(? AS TEXT) AND status IN ('success','pending_approval')`,
+            `SELECT CAST(group_id AS TEXT) as group_id, posted_at FROM post_history WHERE CAST(facebook_account_id AS TEXT) = CAST(? AS TEXT) AND status IN ('success','pending_approval')`,
             [account_id]
         );
-        const ids = rows.map(r => r.group_id);
-        res.json({ success: true, posted_ids: ids });
+
+        const toLocalYMD = (val) => {
+            if (!val) return null;
+            const d = new Date(val);
+            if (isNaN(d.getTime())) return null;
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        };
+
+        const idSet = new Set();
+        for (const r of rows) {
+            if (date) {
+                if (toLocalYMD(r.posted_at) === date) {
+                    idSet.add(r.group_id);
+                }
+            } else {
+                idSet.add(r.group_id);
+            }
+        }
+        res.json({ success: true, posted_ids: Array.from(idSet), date: date || null });
     } catch (error) {
         res.status(500).json({ success: false, error: error.message });
     }
@@ -1309,6 +1330,32 @@ app.post('/api/groups', async (req, res) => {
     try {
         const groupId = await Group.create(req.body);
         res.json({ success: true, groupId });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// Cari grup duplikat (nama grup sama muncul >1x).
+// GET /api/groups/duplicates?account_id=X (opsional)
+// PENTING: route spesifik ini harus di atas '/api/groups/:id'.
+app.get('/api/groups/duplicates', async (req, res) => {
+    try {
+        const accountId = req.query.account_id || null;
+        const duplicates = await Group.findDuplicates(accountId);
+        res.json({ success: true, duplicates, total: duplicates.length });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// Hapus grup duplikat, sisakan 1 per nama grup.
+// DELETE /api/groups/duplicates?account_id=X (opsional)
+// PENTING: route spesifik ini harus di atas '/api/groups/:id'.
+app.delete('/api/groups/duplicates', async (req, res) => {
+    try {
+        const accountId = req.query.account_id || req.body?.account_id || null;
+        const result = await Group.deleteDuplicates(accountId);
+        res.json({ success: true, deleted: result.deleted, groups: result.groups });
     } catch (error) {
         res.status(500).json({ success: false, error: error.message });
     }
@@ -2326,6 +2373,9 @@ async function executeScheduledPost(post) {
 
         const targetIds = JSON.parse(post.target_ids || '[]');
         const imagePaths = JSON.parse(post.image_paths || '[]');
+        // Delay antar grup mengikuti pengaturan form jadwal (default 120 detik).
+        const schedDelaySec = parseInt(post.delay_seconds) || 120;
+        const schedVariableDelay = post.use_variable_delay !== 0 && post.use_variable_delay !== false;
 
         for (let i = 0; i < targetIds.length; i++) {
             const groupId = targetIds[i];
@@ -2357,7 +2407,11 @@ async function executeScheduledPost(post) {
                 }
 
                 if (i < targetIds.length - 1) {
-                    await delay(120000 + Math.floor(Math.random() * 30000));
+                    const baseDelay = schedDelaySec * 1000;
+                    const randomVariation = schedVariableDelay ? Math.floor(Math.random() * 30000) : 0;
+                    const totalDelay = baseDelay + randomVariation;
+                    broadcastLog(`⏳ Waiting ${Math.floor(totalDelay/1000)}s (base: ${schedDelaySec}s + random: ${Math.floor(randomVariation/1000)}s)...`, 'warning');
+                    await delay(totalDelay);
                 }
 
             } catch (err) {

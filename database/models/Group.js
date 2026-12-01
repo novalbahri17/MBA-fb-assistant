@@ -133,6 +133,73 @@ class Group {
   }
 
   /**
+   * Cari grup duplikat: NAMA grup yang sama (case-insensitive, trim) muncul
+   * lebih dari 1x. Mengembalikan daftar id baris duplikat
+   * (semua kecuali 1 yang tertua per nama).
+   * Filter opsional: accountId (akun tertentu saja).
+   */
+  static async findDuplicates(accountId = null) {
+    try {
+      let sql = `SELECT * FROM fb_groups WHERE 1=1`;
+      const params = [];
+      if (accountId !== undefined && accountId !== null && accountId !== '') {
+        sql += " AND facebook_account_id = ?";
+        params.push(accountId);
+      }
+      sql += " ORDER BY id ASC";
+      const rows = await query(sql, params);
+
+      // Kelompokkan berdasarkan nama yang dinormalisasi
+      const byName = new Map();
+      for (const r of rows) {
+        const key = String(r.group_name || '').trim().toLowerCase();
+        if (!key) continue;
+        if (!byName.has(key)) byName.set(key, []);
+        byName.get(key).push(r);
+      }
+
+      const duplicates = [];
+      for (const [key, list] of byName) {
+        if (list.length > 1) {
+          const [keep, ...rest] = list; // sisakan yang tertua (id terkecil)
+          rest.forEach(r => duplicates.push({
+            ...r,
+            keep_id: keep.id,
+            keep_name: keep.group_name,
+            total_copies: list.length
+          }));
+        }
+      }
+      return duplicates;
+    } catch (error) {
+      console.error("Group.findDuplicates error:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Hapus grup duplikat: untuk setiap nama grup yang muncul >1x,
+   * sisakan 1 baris tertua, hapus sisanya. Mengembalikan jumlah yang dihapus.
+   */
+  static async deleteDuplicates(accountId = null) {
+    try {
+      const duplicates = await this.findDuplicates(accountId);
+      if (duplicates.length === 0) return { deleted: 0, groups: 0 };
+      const ids = duplicates.map(d => d.id);
+      const placeholders = ids.map(() => '?').join(',');
+      const result = await query(
+        `DELETE FROM fb_groups WHERE id IN (${placeholders})`,
+        ids
+      );
+      const nameKeys = new Set(duplicates.map(d => String(d.group_name || '').trim().toLowerCase()));
+      return { deleted: result.affectedRows || 0, groups: nameKeys.size };
+    } catch (error) {
+      console.error("Group.deleteDuplicates error:", error);
+      throw error;
+    }
+  }
+
+  /**
    * Hapus grup berdasarkan group_id Facebook (bukan primary key lokal).
    * Dipakai saat grup di-blacklist karena tidak punya post box.
    */
